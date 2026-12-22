@@ -1426,7 +1426,8 @@ html, body { overscroll-behavior: none; }
       /* --- black appliances --- */
       const appMat = new T.MeshStandardMaterial({ color: 0x101316, roughness: 0.07, metalness: 0.85, envMapIntensity: 2.1 });
       const appGlass = new T.MeshStandardMaterial({ color: 0x08090b, roughness: 0.05, metalness: 0.45, envMapIntensity: 2.1 });
-      const addAppliances = c.appliances !== false;
+      const hasPlaced = plan.runs.some((r) => r.modules.some((m) => m.appliance));
+      const addAppliances = c.appliances !== false && !hasPlaced;
 
       /* --- base cabinets: hollow carcass + openable door --- */
       plan.runs.forEach((run) => {
@@ -1434,6 +1435,37 @@ html, body { overscroll-behavior: none; }
           const g = at({ x: m.cx, z: m.cz, h: m.h });
           const w = m.w / 100;
           const ch = H - PLINTH, D2 = D - 0.05;
+          if (m.appliance) {
+            const ww = w - 0.02;
+            if (m.appliance === "fridge") {
+              const fh = 2.02, fd = 0.66;
+              box(ww, fh, fd, appMat, 0, fh / 2, fd / 2, g);
+              box(ww - 0.02, fh - 0.04, 0.02, appGlass, 0, fh / 2, fd + 0.006, g);
+              box(0.012, fh - 0.12, 0.03, metalMat, 0, fh / 2, fd + 0.02, g);
+              box(ww * 0.32, 0.02, 0.03, metalMat, -ww * 0.24, fh * 0.62, fd + 0.02, g);
+              box(ww * 0.32, 0.02, 0.03, metalMat, ww * 0.24, fh * 0.62, fd + 0.02, g);
+            } else if (m.appliance === "reserve") {
+              box(0.018, H + TOP - 0.02, D, panelMat, -ww / 2, (H + TOP) / 2, D / 2, g);
+              box(0.018, H + TOP - 0.02, D, panelMat, ww / 2, (H + TOP) / 2, D / 2, g);
+              box(ww, 0.018, D, carcassMat, 0, H - 0.009, D / 2, g);
+            } else {
+              box(ww, 0.62, 0.03, appMat, 0, 0.44, D - 0.005, g);
+              if (m.appliance === "washer") {
+                const ring = new T.Mesh(new T.TorusGeometry(0.18, 0.022, 10, 32), metalMat);
+                ring.position.set(0, 0.44, D + 0.016); g.add(ring);
+                const disc = new T.Mesh(new T.CylinderGeometry(0.165, 0.165, 0.012, 28), appGlass);
+                disc.rotation.x = Math.PI / 2; disc.position.set(0, 0.44, D + 0.012); g.add(disc);
+                box(ww - 0.08, 0.03, 0.02, metalMat, 0, 0.76, D + 0.014, g);
+              } else if (m.appliance === "dish") {
+                box(ww - 0.06, 0.06, 0.02, metalMat, 0, 0.78, D + 0.012, g);
+                box(ww - 0.10, 0.16, 0.008, appGlass, 0, 0.55, D + 0.008, g);
+              } else {
+                box(ww - 0.06, 0.34, 0.012, appGlass, 0, 0.44, D + 0.012, g);
+                box(ww - 0.10, 0.03, 0.026, metalMat, 0, 0.72, D + 0.02, g);
+              }
+            }
+            return;
+          }
           box(w, PLINTH, D - 0.06, plinthMat, 0, PLINTH / 2, (D - 0.06) / 2 + 0.02, g);
           if (mi === 0) box(0.018, H + TOP, D + 0.01, panelMat, -w / 2 - 0.009, (H + TOP) / 2, (D + 0.01) / 2, g);
           if (mi === run.modules.length - 1) box(0.018, H + TOP, D + 0.01, panelMat, w / 2 + 0.009, (H + TOP) / 2, (D + 0.01) / 2, g);
@@ -1504,7 +1536,7 @@ html, body { overscroll-behavior: none; }
         const upMods = run.upModules || [];
         if (!upMods.length) return;
         const ratio = run.arc ? run.r / Math.max(45, run.r - run.depth * run.dir) : 1;
-        let s = run.s0;
+        let s = run.s0 + (run.upStart || 0);
         upMods.forEach((mw, mi) => {
           const wb = mw * ratio;
           const sA = s, sB = s + wb; s = sB;
@@ -1764,6 +1796,20 @@ function shapeDimsText(d) {
   const segs = normSegs(d);
   return segs.map((s) => s.t === "arc" ? `قوس ${Math.round(s.len)} (نق ${Math.round(s.r)})` : `${Math.round(s.len)}`).join(" + ");
 }
+
+
+/* ================= الأجهزة: مساحات بتتحجز في المسير =================
+   الجهاز بيتحط في مكانه على المسير بعرض حقيقي من السوق، والمسير وقائمة القص
+   والسعر بيمشوا وراه. «فراغ محجوز» = مساحة فاضية لجهاز هيتجاب بعدين. */
+const APPLIANCES = [
+  { id: "fridge",  name: "تلاجة",           sizes: [70, 80, 90], tall: true },
+  { id: "stove",   name: "بوتاجاز",          sizes: [60, 80, 90] },
+  { id: "oven",    name: "فرن بلت إن",       sizes: [60] },
+  { id: "washer",  name: "غسالة",            sizes: [60] },
+  { id: "dish",    name: "غسالة أطباق",      sizes: [45, 60] },
+  { id: "reserve", name: "فراغ محجوز لجهاز", sizes: [60, 70, 80, 90, 100], tall: true }
+];
+function applianceOf(id) { return APPLIANCES.filter((a) => a.id === id)[0] || null; }
 </script>
 <script>/* ================= ورشتي — domain core ================= */
 
@@ -1919,10 +1965,15 @@ function finishOf(id) { return FINISHES.find((f) => f.id === id) || FINISHES[0];
 function topOf(id) { return WORKTOPS.find((t) => t.id === id) || WORKTOPS[0]; }
 
 /* ---------- plan (shared by 3D, cutting list, price) ---------- */
-function splitRun(len, firstSink) {
+function splitRun(len, firstSink, apps) {
   // len cm → modules with realistic widths (60 / 45 / 50 / 80)
+  // appliances are placed first, in the order the workshop put them, each one whole
   const out = [];
   let left = Math.round(len);
+  (apps || []).forEach((a) => {
+    const w = +a.w || 60;
+    if (left - w >= 40) { out.push({ w: w, appliance: a.t || a.id, type: "appliance" }); left -= w; }
+  });
   const pick = [60, 60, 45, 50, 80, 60, 45];
   let i = 0;
   while (left > 0) {
@@ -1933,6 +1984,7 @@ function splitRun(len, firstSink) {
     left -= w; i++;
   }
   out.forEach((m, idx) => {
+    if (m.appliance) { m.handleSide = 1; return; }
     m.type = "door";
     if (idx === 0 && firstSink && len >= 140) m.type = "sink";
     else if (idx > 0 && idx % 3 === 2) m.type = "drawers";
@@ -1961,7 +2013,7 @@ function buildPlan(d) {
     const arc = it.t === "arc";
     const ratio = arc ? it.r / Math.max(45, it.r - depth * it.dir) : 1;
     const frontLen = it.len / ratio;
-    const mods = splitRun(frontLen, i === 0);
+    const mods = splitRun(frontLen, i === 0, i === 0 ? (d.appliances || []) : []);
     let s = it.s0;
     mods.forEach((m) => {
       m.wf = m.w;
@@ -1973,10 +2025,11 @@ function buildPlan(d) {
       m.chord = Math.hypot(b.x - a.x, b.z - a.z);
       if (arc) { m.arc = true; m.w = Math.round(m.chord); }
     });
-    const upFront = Math.max(60, frontLen - (i === 0 ? 0 : depth));
+    const appW = i === 0 ? mods.reduce((a, m) => a + (m.appliance ? m.w : 0), 0) : 0;
+    const upFront = Math.max(60, frontLen - (i === 0 ? 0 : depth) - appW);
     runs.push({
       len: frontLen, backLen: it.len, arc, r: arc ? it.r : 0, dir: arc ? it.dir : 0,
-      depth, modules: mods, upModules: splitUpper(upFront), upLen: upFront,
+      depth, modules: mods, upModules: splitUpper(upFront), upLen: upFront, upStart: appW,
       s0: it.s0, s1: it.s1
     });
   });
@@ -2013,6 +2066,18 @@ function buildCutList(plan) {
 
     run.modules.forEach((m) => {
       const w = m.w;
+      const ap = m.appliance ? applianceOf(m.appliance) : null;
+      if (ap && ap.tall) {
+        push(`مساحة جهاز — ${ap.name}`, `${w} × ${H + 4}`, 1, "مساحة محجوزة للجهاز — من غير جسم ولا أبواب", "مساحة");
+        return;
+      }
+      if (ap) {
+        push("جانب وحدة جهاز", `${DEPTH - 4} × ${H - PL - 1}`, 2, "لوح جسم 18 مم");
+        push("أرضية + سقف", `${w - 3} × ${DEPTH - 6}`, 2, "لوح جسم 18 مم");
+        push(`وحدة جهاز — ${ap.name}`, `${w} سم`, 1, "من غير أبواب — الجهاز بيتركب مكانها", "وحدة");
+        carcassM2 += ((w - 3) * (H - PL - 1) * 2) / 10000;
+        return;
+      }
       push("جانب خزانة", `${DEPTH - 4} × ${H - PL - 1}`, 2, m.arc ? "قوس — الوحدة مستقيمة والزاوية بين الوحدات" : "لوح جسم 18 مم");
       push("أرضية + سقف", `${w - 3} × ${DEPTH - 6}`, 2, "لوح جسم 18 مم");
       push("ظهر", `${w - 3} × ${H - PL - 1}`, 1, "لوح 3 مم");
@@ -2056,6 +2121,11 @@ function buildCutList(plan) {
     if (merged.has(k)) merged.get(k).qty += r.qty;
     else merged.set(k, { ...r });
   });
+
+  // مساحات الأجهزة العالية مش خزائن — تتخصم من أمتار الخزائن
+  const tallW = plan.runs.reduce((a, r) => a + r.modules.reduce((b, m) => b + ((m.appliance && (applianceOf(m.appliance) || {}).tall) ? m.w : 0), 0), 0);
+  baseM = Math.max(0, baseM - tallW / 100);
+  plinthM = Math.max(0, plinthM - tallW / 100);
 
   const arcRuns = plan.runs.filter((r) => r.arc);
   const arcBaseM = arcRuns.reduce((a, r) => a + r.modules.reduce((b, m) => b + m.w, 0) / 100, 0);
@@ -3608,6 +3678,86 @@ async function loadAdmin() {
   }
 }
 </script>
+<script>/* ================= ورشتي — الأجهزة والمساحات المحجوزة =================
+   الجهاز بيتحط في المسير بعرض حقيقي، والمسير وقائمة القص والسعر بيمشوا وراه.
+   كل حاجة بإيد واحدة على الموبايل: دوس على الجهاز يتحط، دوس على المقاس يتغيّر. */
+
+function applList() {
+  if (!Array.isArray(ST.design.appliances)) ST.design.appliances = [];
+  return ST.design.appliances;
+}
+
+function applCommit() {
+  if (typeof save === "function") save();
+  if (typeof scheduleScene === "function") scheduleScene();
+  if (typeof renderDesignNumbers === "function") renderDesignNumbers();
+  renderAppliances();
+}
+
+function applAdd(id) {
+  const ap = applianceOf(id); if (!ap) return;
+  applList().push({ t: id, w: ap.sizes[0] });
+  applCommit();
+}
+
+function applCycle(i) {
+  const list = applList(), ap = applianceOf(list[i].t); if (!ap) return;
+  const k = ap.sizes.indexOf(list[i].w);
+  list[i].w = ap.sizes[(k + 1) % ap.sizes.length];
+  applCommit();
+}
+
+function applRemove(i) {
+  applList().splice(i, 1);
+  applCommit();
+}
+
+function renderAppliances() {
+  const box = document.getElementById("applBox");
+  if (!box) return;
+  const list = applList();
+  const chips = APPLIANCES.map((a) => `<button class="sw" data-appl="${a.id}" style="flex:0 0 auto;padding:9px 12px;border-radius:12px"><b>${a.name}</b></button>`).join("");
+  const rows = list.length
+    ? list.map((it, i) => {
+        const ap = applianceOf(it.t) || { name: it.t, sizes: [it.w] };
+        return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(141,184,240,.12)">
+          <span style="flex:1;font-size:13px">${ap.name}</span>
+          <button class="sw on" data-applw="${i}" style="padding:7px 12px;border-radius:10px;min-width:64px"><b>${it.w} سم</b></button>
+          <button data-appldel="${i}" style="background:rgba(255,120,120,.12);border:0;color:#ffb4b4;width:34px;height:34px;border-radius:10px;font-size:16px">×</button>
+        </div>`;
+      }).join("")
+    : `<div style="font-size:12px;color:#93a5b8;padding-top:6px">مفيش أجهزة متحجوزة. دوس على جهاز يتحط في أول المسير، وبعدها دوس على المقاس لتغييره.</div>`;
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <b style="font-size:14px">الأجهزة والمساحات</b>
+      <span style="font-size:11px;color:#8fa3b6">${list.length ? list.length + " محجوز" : ""}</span>
+    </div>
+    <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch">${chips}</div>
+    ${rows}`;
+  box.querySelectorAll("[data-appl]").forEach((b) => (b.onclick = () => applAdd(b.dataset.appl)));
+  box.querySelectorAll("[data-applw]").forEach((b) => (b.onclick = () => applCycle(+b.dataset.applw)));
+  box.querySelectorAll("[data-appldel]").forEach((b) => (b.onclick = () => applRemove(+b.dataset.appldel)));
+}
+
+function mountAppliances() {
+  if (document.getElementById("applBox")) return;
+  const panel = document.querySelector("#view-design .panel");
+  if (!panel) return;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.style.cssText = "margin:10px 12px 4px;padding:12px;border-radius:16px;background:rgba(18,24,31,.72);border:1px solid rgba(141,184,240,.18)";
+  card.innerHTML = '<div id="applBox"></div>';
+  const tabs = panel.querySelector("#dtabs");
+  if (tabs && tabs.parentNode === panel) panel.insertBefore(card, tabs); else panel.appendChild(card);
+  renderAppliances();
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(mountAppliances, 500);
+  var obs = new MutationObserver(function () { mountAppliances(); });
+  obs.observe(document.body, { childList: true, subtree: true });
+});
+</script>
 <script>/* ================= ورشتي — صورة واقعية (photoreal render) =================
    The designer serialises the exact scene that is on screen (geometry, UVs,
    canvas textures, materials, camera) and asks the render service for a
@@ -3757,6 +3907,142 @@ document.addEventListener("DOMContentLoaded", function () {
   setTimeout(renderMountButton, 400);
   var obs = new MutationObserver(function () { renderMountButton(); });
   obs.observe(document.body, { childList: true, subtree: true });
+});
+</script>
+<script>/* ================= ورشتي — لينك التصميم للعميل =================
+   الورشة تبعت لينك، العميل يفتحه من غير تسجيل دخول، التصميم بيفتح جاهز،
+   يعدّل براحته، وبعدين يبعت الطلب للورشة على واتساب بنفس التصميم.
+   الورشة تفتح اللينك فيتحول لطلب في البرنامج. مفيش سيرفر ومفيش حساب. */
+
+function wsEnc(obj) {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function wsDec(s) {
+  s = String(s).replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return JSON.parse(decodeURIComponent(escape(atob(s))));
+}
+function wsBase() { return location.origin + location.pathname; }
+
+function customerLink() {
+  return wsBase() + "#d=" + wsEnc({ v: 1, d: ST.design, s: { shop: ST.settings.shop || "", phone: ST.settings.phone || "" } });
+}
+
+function shareToCustomer() {
+  const url = customerLink();
+  const msg = "تصميم مطبخك جاهز — افتح اللينك، شوفه بالـ3D، عدّل زي ما تحب، وابعته للورشة:\n" + url;
+  if (navigator.share) { navigator.share({ title: "تصميم مطبخك", text: msg, url: url }).catch(function () {}); return; }
+  window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank");
+}
+
+let wsCustomer = false;
+
+function wsBar(text, actions) {
+  let bar = document.getElementById("wsBar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "wsBar";
+    bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:9000;padding:10px 12px 14px;background:rgba(12,16,20,.94);backdrop-filter:blur(14px);border-top:1px solid rgba(141,184,240,.25);display:flex;gap:8px;align-items:center;font-family:inherit";
+    document.body.appendChild(bar);
+    document.body.style.paddingBottom = "86px";
+  }
+  bar.innerHTML = '<div style="flex:1;font-size:12.5px;color:#c6d3e0;line-height:1.5">' + text + "</div>" + actions;
+  return bar;
+}
+function wsBtn(label, id) {
+  return '<button id="' + id + '" style="padding:11px 16px;border-radius:12px;border:0;background:#8db8f0;color:#0c1218;font-weight:700;font-family:inherit;font-size:13px;white-space:nowrap">' + label + "</button>";
+}
+
+function wsStartCustomer(p) {
+  wsCustomer = true;
+  ST.design = p.d;
+  if (typeof save === "function") save();
+  if (typeof renderDesigner === "function") renderDesigner();
+  wsBar("تصميم من " + esc((p.s && p.s.shop) || "الورشة") + " — عدّل براحتك، وبعدين ابعت الطلب.", wsBtn("ابعت الطلب للورشة", "wsSend"));
+  document.getElementById("wsSend").onclick = function () { wsSendModal(p); };
+}
+
+function wsSendModal(p) {
+  const shopPhone = ((p.s && p.s.phone) || "").replace(/[^0-9]/g, "");
+  openModal(
+    '<div class="modal-h"><b>ابعت تصميمك للورشة</b><button data-close>×</button></div>' +
+    '<div class="field"><label>اسمك</label><input id="wsName" placeholder="الاسم"></div>' +
+    '<div class="field"><label>موبايلك</label><input id="wsPhone" inputmode="tel" placeholder="01xxxxxxxxx"></div>' +
+    '<div class="field"><label>ملاحظات (اختياري)</label><input id="wsNote" placeholder="مثلاً: عايز فرن 60 وغسالة أطباق"></div>' +
+    '<div class="modal-foot"><button class="btn btn-gold" id="wsGo">إرسال على واتساب</button><button class="btn" data-close>إلغاء</button></div>'
+  );
+  document.getElementById("wsGo").onclick = function () {
+    const name = document.getElementById("wsName").value.trim();
+    const phone = document.getElementById("wsPhone").value.trim();
+    if (!name || !phone) { toast("الاسم والموبايل مطلوبين"); return; }
+    const payload = { v: 1, c: { name: name, phone: phone, note: document.getElementById("wsNote").value.trim() }, d: ST.design, s: p.s };
+    const url = wsBase() + "#o=" + wsEnc(payload);
+    const msg = "طلب تصميم مطبخ\nالاسم: " + name + "\nالموبايل: " + phone + "\nالتصميم: " + url;
+    const target = shopPhone ? "https://wa.me/" + (shopPhone.indexOf("0") === 0 ? "2" + shopPhone : shopPhone) + "?text=" : "https://wa.me/?text=";
+    window.open(target + encodeURIComponent(msg), "_blank");
+    closeModal();
+    wsBar("تم تجهيز الطلب — ابعته على واتساب الورشة.", wsBtn("تصميم تاني", "wsAgain"));
+    document.getElementById("wsAgain").onclick = function () { location.hash = ""; location.reload(); };
+  };
+}
+
+function wsReceiveOrder(o) {
+  openModal(
+    '<div class="modal-h"><b>طلب جديد من العميل</b><button data-close>×</button></div>' +
+    '<div class="sline"><span>الاسم</span><b>' + esc(o.c.name) + "</b></div>" +
+    '<div class="sline"><span>الموبايل</span><b style="direction:ltr">' + esc(o.c.phone) + "</b></div>" +
+    (o.c.note ? '<div class="sline"><span>ملاحظات</span><b>' + esc(o.c.note) + "</b></div>" : "") +
+    '<div class="modal-foot"><button class="btn btn-gold" id="woTake">افتح التصميم كطلب</button><button class="btn" data-close>بعدين</button></div>'
+  );
+  document.getElementById("woTake").onclick = function () {
+    let c = ST.clients.filter(function (x) { return x.phone.replace(/\s/g, "") === o.c.phone.replace(/\s/g, ""); })[0];
+    if (!c) {
+      c = { id: uid("cl"), name: o.c.name, phone: o.c.phone, area: "", notes: o.c.note || "", createdAt: Date.now() };
+      ST.clients.push(c);
+    }
+    ST.design = o.d;
+    const plan = buildPlan(o.d), cut = buildCutList(plan);
+    const value = quoteTotals(quoteItems(o.d, plan, cut)).total;
+    const job = {
+      id: uid("jb"), no: ST.seq.job++, clientId: c.id,
+      title: "مطبخ من لينك العميل",
+      stage: "quote", measured: false, measuredAt: null, value: value, deposit: 0,
+      createdAt: Date.now(), dueAt: null, design: o.d, fromCustomer: true
+    };
+    ST.jobs.push(job); save(); closeModal();
+    location.hash = "";
+    toast("اتضاف طلب #" + job.no + " — محتاج «تم قياس الأرض» قبل القص");
+    if (typeof renderJobs === "function") renderJobs();
+    if (typeof renderHome === "function") renderHome();
+  };
+}
+
+function wsBoot() {
+  const h = location.hash || "";
+  if (h.indexOf("#d=") === 0) {
+    try { wsStartCustomer(wsDec(h.slice(3))); } catch (e) { console.warn(e); }
+  } else if (h.indexOf("#o=") === 0) {
+    try { wsReceiveOrder(wsDec(h.slice(3))); } catch (e) { console.warn(e); }
+  }
+}
+
+function wsMountShareButton() {
+  if (document.getElementById("wsShareBtn") || wsCustomer) return;
+  const top = document.querySelector("#view-design .stage-top");
+  if (!top) return;
+  const b = document.createElement("button");
+  b.id = "wsShareBtn";
+  b.className = "icon-btn";
+  b.title = "لينك للعميل";
+  b.style.cssText = "background:rgba(12,16,20,.72);backdrop-filter:blur(12px);width:auto;padding:0 12px;gap:6px;font-size:12px;font-weight:700";
+  b.innerHTML = '<svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/></svg><span>لينك للعميل</span>';
+  b.onclick = function (e) { e.preventDefault(); shareToCustomer(); };
+  top.appendChild(b);
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(function () { wsMountShareButton(); wsBoot(); }, 700);
+  new MutationObserver(wsMountShareButton).observe(document.body, { childList: true, subtree: true });
 });
 </script>
 <script>/* ================= ورشتي — app shell, screens, flows ================= */
