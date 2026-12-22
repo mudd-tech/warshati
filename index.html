@@ -451,6 +451,11 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .segrow-b label{flex:1 1 45%;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink3,#7c858d)}
 .segrow-b input,.segrow-b select{flex:1;min-width:0;font:inherit;font-size:13px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:inherit}
 .segrow-b input[type=number]{text-align:center}
+
+/* touch: no page rubber-banding while orbiting the model */
+html, body { overscroll-behavior: none; }
+#k3d, #svCanvas { overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#resetCam { width: 42px; height: 42px; }
 </style>
 </head>
 <body>
@@ -971,18 +976,18 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
     c.height = 256;
     const x = c.getContext("2d");
     const g = x.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, "#5d6a7a");
-    g.addColorStop(0.42, "#2b323c");
-    g.addColorStop(0.55, "#151a20");
-    g.addColorStop(1, "#0a0d11");
+    g.addColorStop(0, "#cfdbe8");
+    g.addColorStop(0.36, "#98a4b2");
+    g.addColorStop(0.56, "#454e59");
+    g.addColorStop(1, "#242a31");
     x.fillStyle = g; x.fillRect(0, 0, 512, 256);
     // soft window light
     const w = x.createRadialGradient(150, 70, 5, 150, 70, 110);
-    w.addColorStop(0, "rgba(255,246,228,.95)");
+    w.addColorStop(0, "rgba(255,251,242,1)");
     w.addColorStop(1, "rgba(255,246,228,0)");
     x.fillStyle = w; x.fillRect(0, 0, 512, 256);
     const w2 = x.createRadialGradient(390, 90, 5, 390, 90, 90);
-    w2.addColorStop(0, "rgba(210,228,255,.6)");
+    w2.addColorStop(0, "rgba(226,238,255,.75)");
     w2.addColorStop(1, "rgba(210,228,255,0)");
     x.fillStyle = w2; x.fillRect(0, 0, 512, 256);
     const t = new T.CanvasTexture(c);
@@ -1005,12 +1010,12 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.outputEncoding = T.sRGBEncoding;
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 0.95;
+      this.renderer.toneMappingExposure = 1.16;
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = T.PCFSoftShadowMap;
 
       this.scene = new T.Scene();
-      this.scene.background = new T.Color(0x7d858c);
+      this.scene.background = new T.Color(0x9ba2a9);
       this.camera = new T.PerspectiveCamera(40, 1, 0.05, 80);
       this.env = envTexture(this.renderer);
       this.scene.environment = this.env;
@@ -1021,7 +1026,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       this.texCache = {};
 
       // camera orbit state
-      this.theta = -0.55; this.phi = 1.13; this.radius = 4.4;
+      this.theta = -0.55; this.phi = 1.38; this.radius = 4.4;
       this.target = new T.Vector3(0, 1.05, 0.6);
       this.tTheta = this.theta; this.tPhi = this.phi; this.tRadius = this.radius;
       this.tTarget = this.target.clone();
@@ -1063,13 +1068,20 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 
     _bindControls() {
       const c = this.canvas;
-      let dragging = false, lx = 0, ly = 0, pinch = 0;
+      let dragging = false, lx = 0, ly = 0, pinch = 0, vx = 0, vy = 0;
       const pts = new Map();
+      const centre = () => {
+        const a = [...pts.values()]; let x = 0, y = 0;
+        a.forEach((p) => { x += p.x; y += p.y; });
+        return { x: x / a.length, y: y / a.length };
+      };
 
       const down = (e) => {
         c.setPointerCapture && c.setPointerCapture(e.pointerId);
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        dragging = true; lx = e.clientX; ly = e.clientY; this.idle = 0; this.spin = false; this._moved = 0;
+        dragging = true; lx = e.clientX; ly = e.clientY; vx = 0; vy = 0;
+        this.idle = 0; this.spin = false; this._moved = 0;
+        this._pc = centre();
         if (pts.size === 2) {
           const [a, b] = [...pts.values()];
           pinch = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1083,21 +1095,42 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
           const d = Math.hypot(a.x - b.x, a.y - b.y);
           if (pinch) this.tRadius = clamp(this.tRadius * (pinch / Math.max(d, 1)), 1.8, 8.5);
           pinch = d;
+          const pc = centre();
+          if (this._pc) {
+            const dx = pc.x - this._pc.x, dy = pc.y - this._pc.y;
+            const k = this.tRadius * 0.0016;
+            const right = new T.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
+            const upv = new T.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
+            this.tTarget.addScaledVector(right, -dx * k).addScaledVector(upv, dy * k);
+          }
+          this._pc = pc;
+          this._moved = (this._moved || 0) + 10;
+          this.idle = 0;
           return;
         }
         if (!dragging) return;
         const dx = e.clientX - lx, dy = e.clientY - ly;
         lx = e.clientX; ly = e.clientY;
+        vx = vx * 0.5 + dx * 0.5; vy = vy * 0.5 + dy * 0.5;
         this.tTheta -= dx * 0.0062;
         this.tPhi = clamp(this.tPhi - dy * 0.0052, 0.30, 1.46);
         this._moved = (this._moved || 0) + Math.abs(dx) + Math.abs(dy);
         this.idle = 0;
       };
       const up = (e) => {
+        const had = pts.has(e.pointerId);
         pts.delete(e.pointerId);
         if (pts.size === 0) {
-          dragging = false; pinch = 0;
+          if (had && dragging && (this._moved || 0) >= 12) {
+            this.tTheta -= vx * 2.4;
+            this.tPhi = clamp(this.tPhi - vy * 1.9, 0.30, 1.46);
+          }
+          dragging = false; pinch = 0; this._pc = null;
           if ((this._moved || 0) < 12) this._tap(e);
+          vx = 0; vy = 0;
+        } else {
+          this._pc = centre();
+          if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } else pinch = 0;
         }
       };
       c.addEventListener("pointerdown", down);
@@ -1145,7 +1178,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
     }
 
     resetView() {
-      this.tTheta = -0.17; this.tPhi = 1.14; this.tRadius = this._fitRadius();
+      this.tTheta = -0.17; this.tPhi = 1.38; this.tRadius = this._fitRadius() * 0.92;
       this.tTarget.copy(this._homeTarget || new T.Vector3(0, 1.05, 0.6));
       this.spin = true; this.idle = 0;
     }
@@ -1197,32 +1230,32 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       const wallTex = tex(tileTexture("#c4c8cc", "rgba(128,134,140,.6)", 3), [3, 2]);
       const floorTex = tex(tileTexture("#bfc3c6", "rgba(120,126,132,.55)", 3), [4, 4]);
 
-      const frameMat = this._mat("frame", { color: new T.Color(c.frameHex), roughness: 0.32, metalness: 0.55, envMapIntensity: 1.0 });
+      const frameMat = this._mat("frame", { color: new T.Color(c.frameHex), roughness: 0.24, metalness: 0.86, envMapIntensity: 1.5 });
       const isGlassDoor = c.doorKind === "glass";
       const panelMat = this._mat("panel", {
         color: new T.Color(c.doorHex), map: doorTex,
-        roughness: c.doorRough != null ? c.doorRough : 0.55,
-        metalness: c.doorMetal != null ? c.doorMetal : 0.08,
-        envMapIntensity: 0.75
+        roughness: c.doorRough != null ? c.doorRough : 0.82,
+        metalness: c.doorMetal != null ? c.doorMetal : 0.03,
+        envMapIntensity: 0.3
       });
       const glassMat = new T.MeshPhysicalMaterial({
         color: new T.Color(c.glassHex || "#e6f1f5"), metalness: 0, roughness: 0.05,
-        transparent: true, opacity: 0.30, envMapIntensity: 2.2, side: T.DoubleSide,
+        transparent: true, opacity: 0.24, envMapIntensity: 2.6, side: T.DoubleSide,
         clearcoat: 1, clearcoatRoughness: 0.05
       });
-      const carcassMat = this._mat("carcass", { color: new T.Color("#3a4048"), roughness: 0.68, metalness: 0.08 });
+      const carcassMat = this._mat("carcass", { color: new T.Color("#3a4048"), roughness: 0.8, metalness: 0.04, envMapIntensity: 0.25 });
       const innerMat = this._mat("inner", { color: new T.Color("#e6e3dd"), roughness: 0.72, metalness: 0.02, envMapIntensity: 0.5 });
-      const plinthMat = this._mat("plinth", { color: new T.Color("#15181c"), roughness: 0.85 });
+      const plinthMat = this._mat("plinth", { color: new T.Color("#0e1114"), roughness: 0.92, metalness: 0.05 });
       const topMat = this._mat("top", {
         color: new T.Color(c.topKind === "wood" ? "#ffffff" : (c.topHex || "#eceae5")),
-        map: topTex, roughness: c.topKind === "matte" ? 0.8 : 0.22,
-        metalness: c.topKind === "metal" ? 0.85 : (c.topKind === "matte" ? 0.05 : 0.16),
-        envMapIntensity: c.topKind === "matte" ? 0.4 : 1.0
+        map: topTex, roughness: c.topKind === "matte" ? 0.82 : 0.14,
+        metalness: c.topKind === "metal" ? 0.88 : (c.topKind === "matte" ? 0.04 : 0.3),
+        envMapIntensity: c.topKind === "matte" ? 0.35 : 1.4
       });
-      const metalMat = this._mat("metal", { color: 0xc9ced4, roughness: 0.22, metalness: 0.95, envMapIntensity: 1.2 });
+      const metalMat = this._mat("metal", { color: 0xc9ced4, roughness: 0.16, metalness: 0.96, envMapIntensity: 1.6 });
       const darkMetal = this._mat("darkmetal", { color: 0x1a1d21, roughness: 0.3, metalness: 0.85 });
-      const wallMat = this._mat("wall", { color: 0xffffff, map: wallTex, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.5 });
-      const floorMat = this._mat("floor", { color: 0xffffff, map: floorTex, roughness: 0.45, metalness: 0.03, envMapIntensity: 0.7 });
+      const wallMat = this._mat("wall", { color: 0xffffff, map: wallTex, roughness: 0.96, metalness: 0.01, envMapIntensity: 0.3 });
+      const floorMat = this._mat("floor", { color: 0xffffff, map: floorTex, roughness: 0.3, metalness: 0.05, envMapIntensity: 0.95 });
       const lightMat = new T.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe6b8, emissiveIntensity: 3.0, roughness: 0.4 });
 
       const add = (geo, mat, x, y, z, parent) => {
@@ -1274,6 +1307,18 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       const ceil = add(new T.PlaneGeometry(roomW + 2, roomD + 2), new T.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 1 }), cx0, 3.02, cz0 + 0.5);
       ceil.rotation.x = Math.PI / 2;
 
+      /* soft ambient occlusion textures */
+      const gradTex = (stops) => {
+        const cv = cvs(8); cv.height = 64;
+        const gx = cv.getContext("2d");
+        const gd = gx.createLinearGradient(0, 0, 0, 64);
+        stops.forEach((st) => gd.addColorStop(st[0], st[1]));
+        gx.fillStyle = gd; gx.fillRect(0, 0, 8, 64);
+        return new T.CanvasTexture(cv);
+      };
+      const aoWallMat = new T.MeshBasicMaterial({ map: gradTex([[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,.55)"]]), transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide });
+      const aoFloorMat = new T.MeshBasicMaterial({ map: gradTex([[0, "rgba(0,0,0,.5)"], [0.5, "rgba(0,0,0,.15)"], [1, "rgba(0,0,0,0)"]]), transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide });
+
       /* walls follow the run backs */
       path.items.forEach((it) => {
         const n = Math.max(1, Math.ceil(it.len / 40));
@@ -1281,13 +1326,75 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
           const f = frameAt(path, it.s0 + (it.len * (k + 0.5)) / n);
           const fa = frameAt(path, it.s0 + (it.len * k) / n), fb = frameAt(path, it.s0 + (it.len * (k + 1)) / n);
           const g = at(f);
-          box(chord(fa, fb) + 0.04, 3.1, 0.06, wallMat, 0, 1.55, -0.03, g);
+          const L = chord(fa, fb);
+          box(L + 0.04, 3.1, 0.06, wallMat, 0, 1.55, -0.03, g);
+          const aw = add(new T.PlaneGeometry(L + 0.04, 0.52), aoWallMat, 0, 0.26, 0.006, g);
+          aw.castShadow = false; aw.receiveShadow = false;
+          const af = add(new T.PlaneGeometry(L + 0.04, 0.44), aoFloorMat, 0, 0.008, D + 0.2, g);
+          af.rotation.x = -Math.PI / 2; af.castShadow = false; af.receiveShadow = false;
         }
       });
 
+      /* --- daylight window on the far wall --- */
+      const leftX = B.x0 / 100 - 0.9;
+      const zc = cz0 + 0.15;
+      const zA = cz0 + 0.5 - (roomD + 3) / 2, zB2 = cz0 + 0.5 + (roomD + 3) / 2;
+      const winHalf = 1.15, sill = 0.95, head = 2.25, wt2 = 0.1;
+      const wallPiece = (za, zb, y0, y1) => {
+        if (zb - za < 0.02 || y1 - y0 < 0.02) return;
+        box(wt2, y1 - y0, zb - za, wallMat, leftX, (y0 + y1) / 2, (za + zb) / 2);
+      };
+      wallPiece(zA, zc - winHalf, 0, 3.1);
+      wallPiece(zc + winHalf, zB2, 0, 3.1);
+      wallPiece(zc - winHalf, zc + winHalf, 0, sill);
+      wallPiece(zc - winHalf, zc + winHalf, head, 3.1);
+      // bright sky behind the glass
+      const skyMat = new T.MeshBasicMaterial({ color: 0xfff8ea });
+      const sky = add(new T.PlaneGeometry(winHalf * 2, head - sill), skyMat, leftX - 0.14, (sill + head) / 2, zc);
+      sky.rotation.y = Math.PI / 2; sky.castShadow = false; sky.receiveShadow = false;
+      // slim black aluminium frame + mullion
+      const frMat = new T.MeshStandardMaterial({ color: 0x14171a, roughness: 0.34, metalness: 0.6, envMapIntensity: 1.1 });
+      const bar = (h, d, y, z) => box(wt2 + 0.02, h, d, frMat, leftX + 0.03, y, z);
+      bar(head - sill + 0.08, 0.055, (sill + head) / 2, zc - winHalf);
+      bar(head - sill + 0.08, 0.055, (sill + head) / 2, zc + winHalf);
+      bar(0.055, winHalf * 2 + 0.05, sill, zc);
+      bar(0.055, winHalf * 2 + 0.05, head, zc);
+      bar(head - sill, 0.05, (sill + head) / 2, zc);
+      // sun patch on the floor
+      const patchC = cvs(256);
+      const px = patchC.getContext("2d");
+      const pg = px.createRadialGradient(128, 128, 10, 128, 128, 126);
+      pg.addColorStop(0, "rgba(255,246,224,.85)");
+      pg.addColorStop(0.55, "rgba(255,240,214,.35)");
+      pg.addColorStop(1, "rgba(255,236,206,0)");
+      px.fillStyle = pg; px.fillRect(0, 0, 256, 256);
+      const patchTex = new T.CanvasTexture(patchC);
+      const patch = add(new T.PlaneGeometry(3.6, 3.0), new T.MeshBasicMaterial({ map: patchTex, transparent: true, opacity: 0.5, depthWrite: false, blending: T.AdditiveBlending }), leftX + 1.75, 0.014, zc + 0.55);
+      patch.rotation.x = -Math.PI / 2; patch.rotation.z = 0.18;
+      patch.castShadow = false; patch.receiveShadow = false;
+      // real daylight coming through the opening
+      const key = this.lights && this.lights.key;
+      if (key) {
+        key.position.set(leftX - 3.2, 3.5, zc + 1.2);
+        key.target.position.set(cx0 + 1.5, 0.15, cz0 + 1.7);
+        this.scene.add(key.target);
+        key.intensity = 2.5;
+        key.shadow.camera.left = -5.2; key.shadow.camera.right = 5.2;
+        key.shadow.camera.top = 5.2; key.shadow.camera.bottom = -5.2;
+        key.shadow.mapSize.set(2048, 2048);
+        key.shadow.needsUpdate = true;
+      }
+      if (this.lights && this.lights.fill) {
+        this.lights.fill.position.set(-2.4, 2.6, zc + 2.4);
+        this.lights.fill.intensity = 0.5;
+      }
+      if (this.lights && this.lights.warm) {
+        this.lights.warm.position.set(cx0 + 0.8, 2.7, cz0 + 2.2);
+      }
+
       /* --- black appliances --- */
-      const appMat = new T.MeshStandardMaterial({ color: 0x14171a, roughness: 0.16, metalness: 0.55, envMapIntensity: 1.35 });
-      const appGlass = new T.MeshStandardMaterial({ color: 0x0a0c0e, roughness: 0.08, metalness: 0.3, envMapIntensity: 1.6 });
+      const appMat = new T.MeshStandardMaterial({ color: 0x101316, roughness: 0.09, metalness: 0.8, envMapIntensity: 1.85 });
+      const appGlass = new T.MeshStandardMaterial({ color: 0x08090b, roughness: 0.05, metalness: 0.45, envMapIntensity: 2.1 });
       const addAppliances = c.appliances !== false;
 
       /* --- base cabinets: hollow carcass + openable door --- */
