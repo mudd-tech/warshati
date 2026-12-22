@@ -1010,7 +1010,7 @@ html, body { overscroll-behavior: none; }
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.outputEncoding = T.sRGBEncoding;
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.16;
+      this.renderer.toneMappingExposure = 0.9;
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = T.PCFSoftShadowMap;
 
@@ -1042,9 +1042,9 @@ html, body { overscroll-behavior: none; }
 
     _addLights() {
       const s = this.scene;
-      const hemi = new T.HemisphereLight(0xe8f0f8, 0x8b9198, 0.42);
+      const hemi = new T.HemisphereLight(0xeef2f6, 0x9c8e7c, 0.3);
       s.add(hemi);
-      const key = new T.DirectionalLight(0xfff4e6, 1.75);
+      const key = new T.DirectionalLight(0xfff0d8, 1.7);
       key.position.set(3.1, 5.0, 3.8);
       key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024);
@@ -1077,7 +1077,7 @@ html, body { overscroll-behavior: none; }
       };
 
       const down = (e) => {
-        c.setPointerCapture && c.setPointerCapture(e.pointerId);
+        try { c.setPointerCapture && c.setPointerCapture(e.pointerId); } catch (err) {}
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
         dragging = true; lx = e.clientX; ly = e.clientY; vx = 0; vy = 0;
         this.idle = 0; this.spin = false; this._moved = 0;
@@ -1112,7 +1112,7 @@ html, body { overscroll-behavior: none; }
         const dx = e.clientX - lx, dy = e.clientY - ly;
         lx = e.clientX; ly = e.clientY;
         vx = vx * 0.5 + dx * 0.5; vy = vy * 0.5 + dy * 0.5;
-        this.tTheta -= dx * 0.0062;
+        this.tTheta -= dx * 0.0055;
         this.tPhi = clamp(this.tPhi - dy * 0.0052, 0.30, 1.46);
         this._moved = (this._moved || 0) + Math.abs(dx) + Math.abs(dy);
         this.idle = 0;
@@ -1122,8 +1122,8 @@ html, body { overscroll-behavior: none; }
         pts.delete(e.pointerId);
         if (pts.size === 0) {
           if (had && dragging && (this._moved || 0) >= 12) {
-            this.tTheta -= vx * 2.4;
-            this.tPhi = clamp(this.tPhi - vy * 1.9, 0.30, 1.46);
+            this.tTheta -= vx * 0.03;
+            this.tPhi = clamp(this.tPhi - vy * 0.025, 0.30, 1.46);
           }
           dragging = false; pinch = 0; this._pc = null;
           if ((this._moved || 0) < 12) this._tap(e);
@@ -1227,24 +1227,25 @@ html, body { overscroll-behavior: none; }
         : c.topKind === "wood" ? tex(woodTexture(c.topHex || "#8a6239", "#3a2412"), [1, 1])
         : c.topKind === "metal" ? null : null;
 
-      const wallTex = tex(tileTexture("#c4c8cc", "rgba(128,134,140,.6)", 3), [3, 2]);
-      const floorTex = tex(tileTexture("#bfc3c6", "rgba(120,126,132,.55)", 3), [4, 4]);
+      const wallTex = tex(tileTexture("#b6bbc1", "rgba(120,126,132,.65)", 3), [3, 2]);
+      const floorTex = tex(tileTexture("#aeb3b7", "rgba(112,118,124,.6)", 3), [4, 4]);
 
-      const frameMat = this._mat("frame", { color: new T.Color(c.frameHex), roughness: 0.24, metalness: 0.86, envMapIntensity: 1.5 });
+      const frameMat = this._mat("frame", { color: new T.Color(c.frameHex), roughness: 0.42, metalness: 0.35, envMapIntensity: 0.5 });
       const isGlassDoor = c.doorKind === "glass";
       const panelMat = this._mat("panel", {
         color: new T.Color(c.doorHex), map: doorTex,
-        roughness: c.doorRough != null ? c.doorRough : 0.82,
-        metalness: c.doorMetal != null ? c.doorMetal : 0.03,
-        envMapIntensity: 0.3
+        roughness: c.doorRough != null ? c.doorRough : 0.9,
+        metalness: c.doorMetal != null ? c.doorMetal : 0.02,
+        envMapIntensity: 0.14
       });
       const glassMat = new T.MeshPhysicalMaterial({
         color: new T.Color(c.glassHex || "#e6f1f5"), metalness: 0, roughness: 0.05,
-        transparent: true, opacity: 0.24, envMapIntensity: 2.6, side: T.DoubleSide,
-        clearcoat: 1, clearcoatRoughness: 0.05
+        transparent: true, opacity: 0.11, envMapIntensity: 1.8, side: T.DoubleSide,
+        clearcoat: 1, clearcoatRoughness: 0.03
       });
       const carcassMat = this._mat("carcass", { color: new T.Color("#3a4048"), roughness: 0.8, metalness: 0.04, envMapIntensity: 0.25 });
-      const innerMat = this._mat("inner", { color: new T.Color("#e6e3dd"), roughness: 0.72, metalness: 0.02, envMapIntensity: 0.5 });
+      const innerMat = this._mat("inner", { color: new T.Color("#8d8880"), roughness: 0.85, metalness: 0.02, envMapIntensity: 0.3 });
+      const cabInnerMat = this._mat("cabinner", { color: new T.Color("#6f6a63"), roughness: 0.9, metalness: 0.02, envMapIntensity: 0.25 });
       const plinthMat = this._mat("plinth", { color: new T.Color("#0e1114"), roughness: 0.92, metalness: 0.05 });
       const topMat = this._mat("top", {
         color: new T.Color(c.topKind === "wood" ? "#ffffff" : (c.topHex || "#eceae5")),
@@ -1255,8 +1256,8 @@ html, body { overscroll-behavior: none; }
       const metalMat = this._mat("metal", { color: 0xc9ced4, roughness: 0.16, metalness: 0.96, envMapIntensity: 1.6 });
       const darkMetal = this._mat("darkmetal", { color: 0x1a1d21, roughness: 0.3, metalness: 0.85 });
       const wallMat = this._mat("wall", { color: 0xffffff, map: wallTex, roughness: 0.96, metalness: 0.01, envMapIntensity: 0.3 });
-      const floorMat = this._mat("floor", { color: 0xffffff, map: floorTex, roughness: 0.3, metalness: 0.05, envMapIntensity: 0.95 });
-      const lightMat = new T.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe6b8, emissiveIntensity: 3.0, roughness: 0.4 });
+      const floorMat = this._mat("floor", { color: 0xffffff, map: floorTex, roughness: 0.16, metalness: 0.12, envMapIntensity: 1.25 });
+      const lightMat = new T.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe0aa, emissiveIntensity: 2.4, roughness: 0.4 });
 
       const add = (geo, mat, x, y, z, parent) => {
         const m = new T.Mesh(geo, mat);
@@ -1342,14 +1343,20 @@ html, body { overscroll-behavior: none; }
       const winHalf = 1.15, sill = 0.95, head = 2.25, wt2 = 0.1;
       const wallPiece = (za, zb, y0, y1) => {
         if (zb - za < 0.02 || y1 - y0 < 0.02) return;
-        box(wt2, y1 - y0, zb - za, wallMat, leftX, (y0 + y1) / 2, (za + zb) / 2);
+        const pw = add(new T.PlaneGeometry(zb - za, y1 - y0), wallMat, leftX, (y0 + y1) / 2, (za + zb) / 2);
+        pw.rotation.y = Math.PI / 2;
       };
       wallPiece(zA, zc - winHalf, 0, 3.1);
       wallPiece(zc + winHalf, zB2, 0, 3.1);
       wallPiece(zc - winHalf, zc + winHalf, 0, sill);
       wallPiece(zc - winHalf, zc + winHalf, head, 3.1);
       // bright sky behind the glass
-      const skyMat = new T.MeshBasicMaterial({ color: 0xfff8ea });
+      const skyC = cvs(64); skyC.height = 128;
+      const skx = skyC.getContext("2d");
+      const skg = skx.createLinearGradient(0, 0, 0, 128);
+      skg.addColorStop(0, "#cfe4f6"); skg.addColorStop(0.55, "#eaf1f6"); skg.addColorStop(1, "#fdf6e6");
+      skx.fillStyle = skg; skx.fillRect(0, 0, 64, 128);
+      const skyMat = new T.MeshBasicMaterial({ map: new T.CanvasTexture(skyC) });
       const sky = add(new T.PlaneGeometry(winHalf * 2, head - sill), skyMat, leftX - 0.14, (sill + head) / 2, zc);
       sky.rotation.y = Math.PI / 2; sky.castShadow = false; sky.receiveShadow = false;
       // slim black aluminium frame + mullion
@@ -1378,7 +1385,7 @@ html, body { overscroll-behavior: none; }
         key.position.set(leftX - 3.2, 3.5, zc + 1.2);
         key.target.position.set(cx0 + 1.5, 0.15, cz0 + 1.7);
         this.scene.add(key.target);
-        key.intensity = 2.5;
+        key.intensity = 1.7;
         key.shadow.camera.left = -5.2; key.shadow.camera.right = 5.2;
         key.shadow.camera.top = 5.2; key.shadow.camera.bottom = -5.2;
         key.shadow.mapSize.set(2048, 2048);
@@ -1484,25 +1491,31 @@ html, body { overscroll-behavior: none; }
           box(0.018, upH, ud, carcassMat, w / 2 - 0.009, UPY + upH / 2, ud / 2, g);
           box(w, 0.018, ud, carcassMat, 0, UPY + 0.009, ud / 2, g);
           box(w, 0.018, ud, carcassMat, 0, UPY + upH - 0.009, ud / 2, g);
-          box(w, upH - 0.02, 0.012, innerMat, 0, UPY + upH / 2, 0.012, g);
+          box(w, upH - 0.02, 0.012, cabInnerMat, 0, UPY + upH / 2, 0.012, g);
           box(w - 0.05, 0.014, ud - 0.06, innerMat, 0, UPY + upH * 0.52, ud / 2, g);
           if (c.upperGlass) {
             // warm LED inside the top of the cabinet
-            const led = box(w - 0.06, 0.014, 0.024, lightMat, 0, UPY + upH - 0.04, ud - 0.1, g);
+            const led = box(w - 0.06, 0.012, 0.02, lightMat, 0, UPY + upH - 0.028, ud - 0.07, g);
             led.castShadow = false;
             if (!this._glassLights) this._glassLights = [];
             if (this._glassLights.length < 3) {
-              const pl = new T.PointLight(0xffe2b0, 1.05, 2.2, 2);
+              const pl = new T.PointLight(0xffe2b0, 0.75, 2.2, 2);
               pl.position.set(f.x / 100, UPY + upH - 0.12, f.z / 100 + 0.15);
               R.add(pl); this._glassLights.push(pl);
             }
             // crockery
             {
-              for (let k = 0; k < 3; k++) {
-                const cxp = -w / 2 + 0.14 + k * 0.14;
-                const cup = new T.Mesh(new T.CylinderGeometry(0.035, 0.03, 0.07, 14), cupMat);
-                cup.position.set(cxp, UPY + 0.06, ud / 2 + 0.02);
+              for (let k = 0; k < 4; k++) {
+                const cxp = -w / 2 + 0.11 + k * 0.115;
+                const cup = new T.Mesh(new T.CylinderGeometry(0.033, 0.028, 0.075, 14), cupMat);
+                cup.position.set(cxp, UPY + 0.055, ud / 2 + 0.02);
                 cup.castShadow = true; g.add(cup);
+              }
+              for (let k = 0; k < 3; k++) {
+                const cxp = -w / 2 + 0.16 + k * 0.17;
+                const gl = new T.Mesh(new T.CylinderGeometry(0.03, 0.026, 0.11, 12), cupMat);
+                gl.position.set(cxp, UPY + upH * 0.52 + 0.075, ud / 2 + 0.02);
+                g.add(gl);
               }
               for (let k = 0; k < 2; k++) {
                 const plate = new T.Mesh(new T.CylinderGeometry(0.085, 0.085, 0.012, 18), cupMat);
@@ -1562,12 +1575,12 @@ html, body { overscroll-behavior: none; }
       }
 
       /* --- camera framing --- */
-      this._homeTarget = new T.Vector3(cx0, 1.02, cz0 + 0.25);
+      this._homeTarget = new T.Vector3(cx0, 1.06, cz0 + 0.25);
       this.tTarget.copy(this._homeTarget);
       this._fit = { w: Math.max(roomW * 0.52, 2.0) + 0.3, h: 2.2 };
-      this.tRadius = this._fitRadius() * 0.96;
-      this.tTheta = plan.runs.length > 2 ? -0.22 : plan.runs.length > 1 ? -0.66 : -0.17;
-      this.tPhi = 1.37;
+      this.tRadius = Math.min(this._fitRadius(), 4.6);
+      this.tTheta = plan.runs.length > 2 ? 0.35 : plan.runs.length > 1 ? 0.62 : 0.3;
+      this.tPhi = 1.42;
       this.canvas.setAttribute("aria-label", "مشهد ثلاثي الأبعاد للمطبخ — اضغط على أي باب لفتحه");
     }
 
