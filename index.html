@@ -3601,6 +3601,157 @@ async function loadAdmin() {
   }
 }
 </script>
+<script>/* ================= ورشتي — صورة واقعية (photoreal render) =================
+   The designer serialises the exact scene that is on screen (geometry, UVs,
+   canvas textures, materials, camera) and asks the render service for a
+   path-traced still of it. The service lives in render/service.py.
+   Point RENDER_API at that service; empty means "not connected yet". */
+var RENDER_API = "";
+
+function renderSerialize(sc, target) {
+  sc.scene.updateMatrixWorld(true);
+  var out = { design: (typeof ST !== "undefined" ? ST.design : null), textures: {}, objects: [], camera: {} };
+  out.camera = {
+    pos: sc.camera.position.toArray(),
+    target: target || (sc._homeTarget ? sc._homeTarget.toArray() : [0, 1.05, 0]),
+    fov: sc.camera.fov,
+    aspect: sc.camera.aspect
+  };
+  sc.scene.traverse(function (o) {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    var g = o.geometry, pos = g.attributes.position.array;
+    var m = Array.isArray(o.material) ? o.material[0] : o.material;
+    var v = [];
+    for (var i = 0; i < pos.length; i++) v.push(Math.round(pos[i] * 1000) / 1000);
+    var uv = null;
+    if (g.attributes.uv) {
+      var ua = g.attributes.uv.array;
+      uv = [];
+      for (var q = 0; q < ua.length; q++) uv.push(Math.round(ua[q] * 10000) / 10000);
+    }
+    var idx = null;
+    if (g.index) { var a = g.index.array; idx = []; for (var j = 0; j < a.length; j++) idx.push(a[j]); }
+    var tid = null;
+    if (m && m.map && m.map.image && m.map.image.width) {
+      tid = "t" + m.map.image.width + "x" + m.map.image.height + "_" + Object.keys(out.textures).length;
+      try { out.textures[tid] = m.map.image.toDataURL("image/png"); } catch (e) { tid = null; }
+    }
+    out.objects.push({
+      n: o.name || "", tid: tid, uv: uv,
+      mx: o.matrixWorld.elements.map(function (x) { return Math.round(x * 10000) / 10000; }),
+      v: v, i: idx,
+      basic: (m && m.isMeshBasicMaterial) ? 1 : 0,
+      blend: (m && m.blending === 2) ? 1 : 0,
+      mat: {
+        c: (m && m.color) ? m.color.getHex() : 0xc8c8c8,
+        r: (m && m.roughness != null) ? m.roughness : 0.7,
+        mt: (m && m.metalness != null) ? m.metalness : 0,
+        o: (m && m.opacity != null) ? m.opacity : 1,
+        tr: (m && m.transparent) ? 1 : 0,
+        e: (m && m.emissive) ? m.emissive.getHex() : 0,
+        ei: (m && m.emissiveIntensity) ? m.emissiveIntensity : 1
+      }
+    });
+  });
+  return out;
+}
+
+function renderModal() {
+  var el = document.getElementById("renderModal");
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = "renderModal";
+  el.style.cssText = "position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(8,12,16,.72);backdrop-filter:blur(8px)";
+  el.innerHTML =
+    '<div style="width:100%;max-width:520px;background:#12181f;border:1px solid rgba(141,184,240,.22);border-radius:18px;padding:16px;color:#eaf1f8;font-family:inherit">' +
+      '<div id="rmHead" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">' +
+        '<b id="rmTitle" style="font-size:15px">صورة واقعية</b>' +
+        '<button id="rmClose" style="background:transparent;border:0;color:#9fb3c8;font-size:20px;line-height:1;cursor:pointer">×</button>' +
+      '</div>' +
+      '<div id="rmBody" style="font-size:13px;line-height:1.7;color:#c6d3e0"></div>' +
+      '<div id="rmBar" style="height:6px;border-radius:99px;background:rgba(141,184,240,.14);overflow:hidden;margin-top:12px"><i id="rmFill" style="display:block;height:100%;width:0%;background:#8db8f0;transition:width .4s"></i></div>' +
+      '<img id="rmImg" alt="" style="display:none;width:100%;border-radius:12px;margin-top:12px" />' +
+      '<div id="rmActions" style="display:flex;gap:8px;margin-top:12px"></div>' +
+    '</div>';
+  document.body.appendChild(el);
+  el.querySelector("#rmClose").onclick = function () { el.style.display = "none"; };
+  return el;
+}
+
+function renderShow(state, msg, pct) {
+  var el = renderModal();
+  el.style.display = "flex";
+  el.querySelector("#rmBody").textContent = msg || "";
+  el.querySelector("#rmBar").style.display = state === "done" ? "none" : "block";
+  el.querySelector("#rmFill").style.width = (pct || 0) + "%";
+  el.querySelector("#rmImg").style.display = "none";
+  el.querySelector("#rmActions").innerHTML = "";
+}
+
+function renderFinish(url) {
+  var el = renderModal();
+  el.querySelector("#rmBody").textContent = "الصورة من نفس تصميمك بمقاساته — تقديري، راجع المقاسات على الأرض قبل القص.";
+  el.querySelector("#rmBar").style.display = "none";
+  var img = el.querySelector("#rmImg");
+  img.src = url; img.style.display = "block";
+  el.querySelector("#rmActions").innerHTML =
+    '<a href="' + url + '" download style="flex:1;text-align:center;padding:11px;border-radius:12px;background:#8db8f0;color:#0c1218;font-weight:700;text-decoration:none">تنزيل الصورة</a>' +
+    '<button id="rmAgain" style="flex:1;padding:11px;border-radius:12px;background:rgba(141,184,240,.14);color:#dceaf9;border:0">صورة تانية</button>';
+  el.querySelector("#rmAgain").onclick = function () { renderRequest(); };
+}
+
+function renderRequest() {
+  if (!kScene) { if (typeof ensureScene === "function") ensureScene(); }
+  if (!kScene) { renderShow("error", "المجسم مش شغال على الجهاز ده."); return; }
+  if (!RENDER_API) {
+    renderShow("off", "خدمة الصور الواقعية لسه مش متوصلة بالموقع. الصورة بتتعمل على سيرفر فيه كارت شاشة، والسيرفر ده محتاج تشغيل ودفع، فمستنية موافقة صاحب الورشة.");
+    return;
+  }
+  renderShow("sending", "بنجهّز التصميم ونبعته للسيرفر…", 8);
+  var payload = renderSerialize(kScene);
+  var body = JSON.stringify(payload);
+  fetch(RENDER_API.replace(/\/$/, "") + "/api/render", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: body
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.id) throw new Error("no job id");
+    renderShow("queued", "الصورة في الطابور… بترندر دلوقتي، من دقيقة لدقيقتين.", 25);
+    var tries = 0;
+    var poll = function () {
+      tries++;
+      fetch(RENDER_API.replace(/\/$/, "") + "/api/render/" + j.id).then(function (r) { return r.json(); }).then(function (s) {
+        if (s.status === "done" && s.url) { renderFinish(RENDER_API.replace(/\/$/, "") + s.url); return; }
+        if (s.status === "error") { renderShow("error", "الرندر فشل: " + (s.error || "خطأ غير معروف")); return; }
+        renderShow("queued", "الصورة في الطابور… (" + (s.status === "rendering" ? "بترندر" : "مستنية") + ")", Math.min(90, 25 + tries * 5));
+        if (tries < 120) setTimeout(poll, 2000);
+      }).catch(function () { renderShow("error", "الاتصال بالسيرفر اتقطع."); });
+    };
+    setTimeout(poll, 1500);
+  }).catch(function (e) {
+    renderShow("error", "مش قادر أوصل لسيرفر الصور. اتأكد إن الخدمة شغالة.");
+  });
+}
+
+function renderMountButton() {
+  var top = document.querySelector("#view-design .stage-top");
+  if (!top || document.getElementById("realShotBtn")) return;
+  var b = document.createElement("button");
+  b.id = "realShotBtn";
+  b.className = "icon-btn";
+  b.title = "صورة واقعية";
+  b.setAttribute("aria-label", "صورة واقعية");
+  b.style.cssText = "background:rgba(12,16,20,.72);backdrop-filter:blur(12px);width:auto;padding:0 12px;gap:6px;font-size:12px;font-weight:700";
+  b.innerHTML = '<svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.2l1-1.6h6.6L15.3 6h3.2A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.4"/></svg><span>صورة واقعية</span>';
+  b.onclick = function (e) { e.preventDefault(); renderRequest(); };
+  var reset = top.querySelector("#resetCam");
+  if (reset && reset.parentNode === top) top.insertBefore(b, reset); else top.appendChild(b);
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(renderMountButton, 400);
+  var obs = new MutationObserver(function () { renderMountButton(); });
+  obs.observe(document.body, { childList: true, subtree: true });
+});
+</script>
 <script>/* ================= ورشتي — app shell, screens, flows ================= */
 
 const VIEWS = {
